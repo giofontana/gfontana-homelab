@@ -7,4 +7,5 @@ resources:
   - truenascsi.yaml
   - storageclass-nfs.yaml
   - storageclass-iscsi.yaml
+  - storageclass-iscsi-hdd.yaml
   - volumesnapshotclass.yaml
