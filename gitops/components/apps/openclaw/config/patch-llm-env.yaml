@@ -1,0 +1,28 @@
+# Local LLM endpoint, model ID and token for the "local" provider in models.json5.
+# Required: an unset variable would leave "${LOCAL_LLM_...}" unresolved in the config, so a
+# missing Vault key should stop the container (CreateContainerConfigError) instead.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openclaw
+spec:
+  template:
+    spec:
+      containers:
+        - name: gateway
+          env:
+            - name: LOCAL_LLM_BASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: openclaw-secrets
+                  key: LOCAL_LLM_BASE_URL
+            - name: LOCAL_LLM_MODEL
+              valueFrom:
+                secretKeyRef:
+                  name: openclaw-secrets
+                  key: LOCAL_LLM_MODEL
+            - name: LOCAL_LLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: openclaw-secrets
+                  key: LOCAL_LLM_API_KEY
