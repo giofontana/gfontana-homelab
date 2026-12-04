@@ -11,7 +11,8 @@ Layout:
 
 - `base/`: Deployment, PVC, Service, Route, ServiceAccount
 - `config/`: Kustomize component with the config shared by every cluster: the `openclaw-config` ConfigMap
-  (`agents.json5`, `mcp.json5`, workspace seeds) and the required Home Assistant env vars
+  (`agents.json5`, `models.json5`, `mcp.json5`, workspace seeds) and the required Home Assistant and local LLM env
+  vars
 - `gitops/clusters/<cluster>/apps/openclaw/`: the cluster overlay. It adds `openclaw.json` to the ConfigMap
   (`patch-openclaw-json.yaml`, which carries the Control UI origin), the Route host, and the `openclaw-secrets`
   ExternalSecret for that cluster's Vault
@@ -40,13 +41,16 @@ Vault so the endpoint stays out of git. `config/patch-ha-env.yaml` makes them re
 vault kv patch secret/openclaw/secrets HA_MCP_URL="https://<ha-host>/api/mcp" HA_TOKEN="..."
 ```
 
+`LOCAL_LLM_BASE_URL`, `LOCAL_LLM_MODEL` and `LOCAL_LLM_API_KEY` configure the default model. They are also required,
+see [Local LLM](#local-llm).
+
 ## Changing the config
 
 The config is split between the PVC and git:
 
 | What | Owner | How changes apply |
 | --- | --- | --- |
-| `agents.json5` (agents, per-agent tools) and `mcp.json5` (MCP servers) | Git | Mounted read-only at `/config-git` and pulled into `openclaw.json` with `$include`. Edit the ConfigMap, then `oc rollout restart -n openclaw deploy/openclaw` |
+| `agents.json5` (agents, per-agent tools, default model), `models.json5` (model providers) and `mcp.json5` (MCP servers) | Git | Mounted read-only at `/config-git` and pulled into `openclaw.json` with `$include`. Edit the ConfigMap, then `oc rollout restart -n openclaw deploy/openclaw` |
 | Everything else in `openclaw.json` (gateway, channels, ...) | PVC | Seeded once; change it through OpenClaw (CLI, Control UI) |
 | Agent workspace files (`AGENTS.md`, `<agent-id>__<FILE>` keys) | PVC | Seeded once into `workspace/` or `workspace-<agent-id>/` |
 
@@ -96,6 +100,37 @@ In the Vault UI, use the key/value view (not JSON mode) and paste the file as th
 Store it in flanders' Vault. Without the path, the pod
 still starts (the Secret volume is optional), but the ExternalSecret reports a sync error. ESO refreshes hourly;
 force a sync with `oc annotate externalsecrets.external-secrets.io -n openclaw openclaw-workspace force-sync=$(date +%s) --overwrite`.
+
+## Local LLM
+
+The default model for every agent is a self-hosted OpenAI-compatible server (vLLM, llama.cpp, LM Studio, LiteLLM,
+...), registered as the `local` provider in `models.json5`. `agents.json5` sets `local/<model>` as primary and
+`anthropic/claude-haiku-4-5` as fallback, which only works while `ANTHROPIC_API_KEY` is in Vault. TTS stays on Gemini.
+
+The endpoint, model ID and token all come from Vault. `config/patch-llm-env.yaml` makes them required, so the
+container refuses to start until all three keys exist:
+
+```bash
+vault kv patch secret/openclaw/secrets \
+  LOCAL_LLM_BASE_URL="http://<llm-host>:8000/v1" \
+  LOCAL_LLM_MODEL="<model id as the server names it>" \
+  LOCAL_LLM_API_KEY="..."
+```
+
+`LOCAL_LLM_BASE_URL` must include `/v1`. If the server doesn't check tokens, set `LOCAL_LLM_API_KEY` to any
+placeholder. After changing a value, force an ESO sync and restart:
+
+```bash
+oc annotate externalsecrets.external-secrets.io -n openclaw openclaw-secrets force-sync=$(date +%s) --overwrite
+oc rollout restart -n openclaw deploy/openclaw
+```
+
+`openclaw.json` pulls `models.json5` in with `"models": { "$include": "/config-git/models.json5" }`. A PVC copy
+seeded before that line existed needs it added by hand (or a reseed, see above). Check the result with:
+
+```bash
+oc exec -n openclaw deploy/openclaw -- openclaw models list --provider local
+```
 
 ## Home Assistant MCP
 

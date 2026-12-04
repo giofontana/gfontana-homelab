@@ -1,6 +1,6 @@
 # Config shared by every cluster that runs OpenClaw. Each cluster overlay adds the
 # openclaw.json key (it carries the cluster's Control UI origin).
-# agents.json5 and mcp.json5 are git-owned: the gateway mounts them at /config-git and
+# agents.json5, models.json5 and mcp.json5 are git-owned: the gateway mounts them at /config-git and
 # openclaw.json pulls them in with $include, so changes apply on restart without a reseed.
 # The *.md files are seed-only: the init container copies them to the PVC when missing.
 # See gitops/components/apps/openclaw/README.md.
@@ -18,9 +18,13 @@ data:
         // The pod runs in UTC; America/New_York switches between EST and EDT automatically.
         userTimezone: "America/New_York",
         envelopeTimezone: "user",
-        // Without this, sessions with no /model override (cron runs, new chats) fall back to
-        // openai/gpt-5.5, which has no credentials here (only ANTHROPIC_API_KEY and GEMINI_API_KEY are set).
-        model: { primary: "anthropic/claude-haiku-4-5" },
+        // Default for sessions with no /model override (cron runs, new chats); without it they fall
+        // back to openai/gpt-5.5, which has no credentials here. The local LLM ("local" provider in
+        // models.json5, model ID from Vault) is primary; Anthropic takes over if it fails.
+        model: {
+          primary: "local/${LOCAL_LLM_MODEL}",
+          fallbacks: ["anthropic/claude-haiku-4-5"],
+        },
       },
       list: [
         {
@@ -38,6 +42,21 @@ data:
           tools: { deny: ["group:runtime"] },
         },
       ],
+    }
+  models.json5: |
+    {
+      mode: "merge",
+      providers: {
+        // Self-hosted OpenAI-compatible server. Endpoint (with /v1), model ID and token come from
+        // Vault (secret/openclaw/secrets) via env vars: see patch-llm-env.yaml.
+        local: {
+          baseUrl: "${LOCAL_LLM_BASE_URL}",
+          apiKey: "${LOCAL_LLM_API_KEY}",
+          api: "openai-completions",
+          timeoutSeconds: 300,
+          models: [{ id: "${LOCAL_LLM_MODEL}", name: "${LOCAL_LLM_MODEL}" }],
+        },
+      },
     }
   mcp.json5: |
     {
