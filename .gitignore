@@ -21,3 +21,4 @@ htpasswd*
 
 # Bitnami sealed-secrets local keys
 .bitnami/
+benchmarks/*
